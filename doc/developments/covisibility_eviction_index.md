@@ -14,6 +14,10 @@ The ID index buckets frames by ID modulo capacity. Each bucket links its slots i
 
 Public queries still use sorted per-frame vectors. Protected reverse-index readers get ascending logical slots through `find`, `begin` and `end`. Each iterator owns its projected result. Subclasses using the former concrete map or retaining references to its values need review. [Implementation](../../src/slam_primitives/covisibility/CCovisibilityGraph.h)
 
+## Allocation failure
+
+With `SetID` or `CFeatureTrackID`, valid calls to `pushFrame` and `setWindowSize` allocate nothing. A duplicate frame or invalid limit leaves the graph unchanged, even if constructing `std::invalid_argument` throws `std::bad_alloc`. If `addVisibilityLinks` runs out of memory, earlier links stay, the failing feature gains no link, and later inputs are skipped. [Allocation tests](../../tests/test_covisibility/test_CCovisibilityGraphAllocations.cpp)
+
 ## Alternatives and storage
 
 - Logical slot numbers require renumbering survivors. A sorted vector of physical observers still shifts other entries on front removal.

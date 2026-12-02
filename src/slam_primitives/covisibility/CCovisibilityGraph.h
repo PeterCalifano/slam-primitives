@@ -14,6 +14,7 @@
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -51,6 +52,10 @@ namespace slam_primitives
             std::vector<IDType> visible_features;
         };
 
+        static_assert(std::is_nothrow_default_constructible_v<SFrameEntry> &&
+                          std::is_nothrow_move_assignable_v<SFrameEntry>,
+                      "Releasing and replacing a frame ring slot must not throw");
+
         /// @brief Construct an empty graph retaining up to MAX_FRAMES frames.
         CCovisibilityGraph() = default;
 
@@ -65,8 +70,10 @@ namespace slam_primitives
         /// @brief Change retention, immediately removing oldest excess frames.
         /// Increasing the limit preserves retained frames without restoring evicted
         /// history. Trimming invalidates spans into removed frames.
+        /// With SetID or CFeatureTrackID, a valid call allocates nothing.
         /// @param window_size Number of frames to retain, from 1 through MAX_FRAMES.
         /// @throws std::invalid_argument Without mutation for an invalid limit.
+        /// @throws std::bad_alloc Without mutation if allocating the validation message fails.
         void setWindowSize(uint32_t window_size)
         {
             if (window_size == 0U || window_size > MAX_FRAMES)
@@ -91,9 +98,11 @@ namespace slam_primitives
         ///
         /// If the internal window is full, the oldest frame entry is evicted and
         /// its reverse-index mappings are removed. Spans into that frame become invalid.
+        /// With SetID or CFeatureTrackID, a valid call allocates nothing.
         /// @param id Frame identifier to append.
         /// @throws std::invalid_argument Without mutation if @p id is already live,
         /// including when that frame would otherwise be evicted by this insertion.
+        /// @throws std::bad_alloc Without mutation if allocating the validation message fails.
         void pushFrame(CFrameID id)
         {
             if (findFrameSlot(id))
@@ -116,6 +125,9 @@ namespace slam_primitives
         /// the method performs no operation.
         /// @param frame Frame identifier that receives visibility links.
         /// @param features Feature IDs to mark as visible in @p frame.
+        /// @throws std::bad_alloc If link allocation fails. With SetID or CFeatureTrackID,
+        /// earlier links remain, the failing feature gains no link to this frame or new
+        /// reverse-index entry, and later inputs are skipped.
         void addVisibilityLinks(CFrameID frame, std::span<const IDType> features)
         {
             auto slot = findFrameSlot(frame);

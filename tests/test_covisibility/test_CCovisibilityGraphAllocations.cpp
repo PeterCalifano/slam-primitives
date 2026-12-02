@@ -120,7 +120,7 @@ namespace
     template <typename ID> struct SInspectableFrameWindow : CCovisibilityGraph<4U, ID>
     {
         using CCovisibilityGraph<4U, ID>::CCovisibilityGraph;
-        using CCovisibilityGraph<4U, ID>::findFrameSlot;
+        using CCovisibilityGraph<4U, ID>::findFrameOffsetFromOldest;
 
         auto observers() const -> std::map<ID, std::vector<std::uint32_t>>
         {
@@ -169,7 +169,8 @@ namespace
         REQUIRE(actual.observers() == expected.observers());
         for (auto frame : frames)
         {
-            REQUIRE(actual.findFrameSlot(frame) == expected.findFrameSlot(frame));
+            REQUIRE(actual.findFrameOffsetFromOldest(frame) ==
+                    expected.findFrameOffsetFromOldest(frame));
             REQUIRE(std::ranges::equal(actual.getVisibleFeatures(frame),
                                        expected.getVisibleFeatures(frame)));
             for (auto other : frames)

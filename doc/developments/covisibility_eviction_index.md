@@ -28,10 +28,14 @@ With `SetID` or `CFeatureTrackID`, valid calls to `pushFrame` and `setWindowSize
 
 The driver measures full-window pushes and direct lookups separately. Each window and feature count gets nine repetitions on the selected CPU. The build-tree include path resolves to the current source, so compile the baseline before editing the header. [Benchmark source](../../benchmarks/covisibility_eviction.cpp)
 
-From each Release build directory, set `phase` to `before` or `after`, `cpu` to an available logical CPU, and `out` to a directory outside the checkout.
+From each Release build directory, set `repo` to the source checkout, `phase` to `before` or `after`, `cpu` to an available logical CPU, and `out` to a directory outside the checkout. The driver at `b248119` uses the lookup name in the `1fa105d` baseline header.
 
 ```sh
-c++ -std=c++20 -O3 -DNDEBUG -Ipublic_src_include \
-    ../benchmarks/covisibility_eviction.cpp -o "$out/$phase"
+driver="$repo/benchmarks/covisibility_eviction.cpp"
+if [ "$phase" = before ]; then
+    driver="$out/before.cpp"
+    git -C "$repo" show b248119:benchmarks/covisibility_eviction.cpp > "$driver"
+fi
+c++ -std=c++20 -O3 -DNDEBUG -Ipublic_src_include "$driver" -o "$out/$phase"
 taskset -c "$cpu" "$out/$phase" > "$out/$phase.csv" 2> "$out/$phase.meta"
 ```

@@ -19,7 +19,7 @@ namespace
     template <uint32_t Capacity> struct SInspectableWindow : CCovisibilityGraph<Capacity>
     {
         using CCovisibilityGraph<Capacity>::CCovisibilityGraph;
-        using CCovisibilityGraph<Capacity>::findFrameSlot;
+        using CCovisibilityGraph<Capacity>::findFrameOffsetFromOldest;
 
         /// @brief Read the oldest-first reverse slots for one feature.
         auto observers(SetID feature) const -> std::vector<uint32_t>
@@ -36,7 +36,7 @@ namespace
             for (uint32_t slot = 0; slot < live_frames.size(); ++slot)
             {
                 const CFrameID frame{live_frames[slot]};
-                REQUIRE(findFrameSlot(frame) == slot);
+                REQUIRE(findFrameOffsetFromOldest(frame) == slot);
                 for (const auto feature : this->getVisibleFeatures(frame))
                 {
                     REQUIRE(std::ranges::count(observers(feature), slot) == 1);
@@ -75,12 +75,12 @@ TEST_CASE("Evicted frame IDs accept new links independently of their previous ob
     graph.pushFrame(CFrameID{7});
     graph.addVisibilityLinks(CFrameID{7}, std::array<SetID, 2>{6, 8});
     graph.addVisibilityLinks(CFrameID{12}, std::array<SetID, 1>{999});
-    REQUIRE_FALSE(graph.findFrameSlot(CFrameID{12}));
+    REQUIRE_FALSE(graph.findFrameOffsetFromOldest(CFrameID{12}));
     REQUIRE(graph.observers(4).empty());
     graph.pushFrame(CFrameID{12});
     graph.addVisibilityLinks(CFrameID{12}, std::array<SetID, 3>{11, 6, 6});
     graph.addVisibilityLinks(CFrameID{22}, std::array<SetID, 2>{11, 8});
-    REQUIRE_FALSE(graph.findFrameSlot(CFrameID{2}));
+    REQUIRE_FALSE(graph.findFrameOffsetFromOldest(CFrameID{2}));
     REQUIRE(std::ranges::equal(graph.getLastFrameVisibility(), std::array{6U, 11U}));
     REQUIRE(graph.getCovisibleFeatures(CFrameID{22}, CFrameID{12}) == std::vector<SetID>{11});
     REQUIRE(graph.getCovisibleFeatures(CFrameID{7}, CFrameID{12}) == std::vector<SetID>{6});
@@ -88,7 +88,7 @@ TEST_CASE("Evicted frame IDs accept new links independently of their previous ob
     graph.checkLinks({22, 7, 12});
 
     graph.pushFrame(CFrameID{17});
-    REQUIRE_FALSE(graph.findFrameSlot(CFrameID{22}));
+    REQUIRE_FALSE(graph.findFrameOffsetFromOldest(CFrameID{22}));
     REQUIRE(graph.observers(90).empty());
     graph.checkLinks({7, 12, 17});
 }
@@ -114,11 +114,11 @@ TEST_CASE("A shared track and late visibility links survive physical wrap and ru
     const auto retained = graph.getVisibleFeatures(CFrameID{192});
     graph.setWindowSize(65);
     REQUIRE(graph.observers(77) == std::vector<uint32_t>{28, 29, 59});
-    REQUIRE_FALSE(graph.findFrameSlot(CFrameID{162}));
+    REQUIRE_FALSE(graph.findFrameOffsetFromOldest(CFrameID{162}));
     graph.pushFrame(CFrameID{128});
     graph.addVisibilityLinks(CFrameID{128}, std::array<SetID, 2>{800, 77});
     graph.setWindowSize(128);
-    REQUIRE_FALSE(graph.findFrameSlot(CFrameID{163}));
+    REQUIRE_FALSE(graph.findFrameOffsetFromOldest(CFrameID{163}));
     REQUIRE(graph.getVisibleFeatures(CFrameID{192}).data() == retained.data());
     REQUIRE(graph.observers(77) == std::vector<uint32_t>{27, 28, 58, 64});
     REQUIRE(graph.getCovisibleFeatures(CFrameID{192}, CFrameID{128}) == std::vector<SetID>{77});

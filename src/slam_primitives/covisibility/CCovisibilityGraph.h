@@ -105,7 +105,7 @@ namespace slam_primitives
         /// @throws std::bad_alloc Without mutation if allocating the validation message fails.
         void pushFrame(CFrameID id)
         {
-            if (findFrameSlot(id))
+            if (findFrameOffsetFromOldest(id))
             {
                 throw std::invalid_argument("CCovisibilityGraph: duplicate live frame ID");
             }
@@ -130,7 +130,7 @@ namespace slam_primitives
         /// reverse-index entry, and later inputs are skipped.
         void addVisibilityLinks(CFrameID frame, std::span<const IDType> features)
         {
-            auto slot = findFrameSlot(frame);
+            auto slot = findFrameOffsetFromOldest(frame);
             if (!slot.has_value())
             {
                 return;
@@ -169,7 +169,7 @@ namespace slam_primitives
         ///         the frame is not in the current window.
         auto getVisibleFeatures(CFrameID frame) const -> std::span<const IDType>
         {
-            auto slot = findFrameSlot(frame);
+            auto slot = findFrameOffsetFromOldest(frame);
             if (!slot.has_value())
             {
                 return {};
@@ -199,8 +199,8 @@ namespace slam_primitives
         /// @return Sorted vector of feature IDs visible in both frames.
         auto getCovisibleFeatures(CFrameID a, CFrameID b) const -> std::vector<IDType>
         {
-            auto slot_a = findFrameSlot(a);
-            auto slot_b = findFrameSlot(b);
+            auto slot_a = findFrameOffsetFromOldest(a);
+            auto slot_b = findFrameOffsetFromOldest(b);
             if (!slot_a.has_value() || !slot_b.has_value())
             {
                 return {};
@@ -249,8 +249,8 @@ namespace slam_primitives
 
         /// @brief Locate a frame through its ID bucket and return its logical ring position.
         /// @param frame Frame identifier to locate.
-        /// @return Slot index if found, std::nullopt otherwise.
-        auto findFrameSlot(CFrameID frame) const -> std::optional<uint32_t>
+        /// @return Zero-based offset from the oldest retained frame, or std::nullopt if absent.
+        auto findFrameOffsetFromOldest(CFrameID frame) const -> std::optional<uint32_t>
         {
             const auto tail = bucket_tails_[frame.value() % MAX_FRAMES];
             if (tail != 0U)
@@ -269,8 +269,8 @@ namespace slam_primitives
             return std::nullopt;
         }
 
-        /// @brief Reindex the current frame records after a derived class edits them directly.
-        void rebuildReverseIndex()
+        /// @brief Rebuild the frame-ID lookup and feature observer lists after editing frames_.
+        void rebuildFrameAndFeatureIndexes()
         {
             decltype(feature_to_frame_slots_.memberships_) rebuilt;
             for (uint32_t slot = 0; slot < frames_.size(); ++slot)
@@ -310,7 +310,7 @@ namespace slam_primitives
         }
 
         /// @brief Frames that observe one feature, as one bit per physical slot.
-        struct SMembership
+        struct SObservingFrameSlots
         {
             /// @brief Bit set for each physical slot whose frame observes the feature.
             std::bitset<MAX_FRAMES> slots;
@@ -345,7 +345,7 @@ namespace slam_primitives
         class CFeatureFrameIndex
         {
             friend CCovisibilityGraph;
-            using Members = std::unordered_map<IDType, SMembership>;
+            using Members = std::unordered_map<IDType, SObservingFrameSlots>;
 
             /// @brief Observing frames of each indexed feature.
             Members memberships_;

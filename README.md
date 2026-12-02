@@ -148,10 +148,11 @@ Includes use the installed `slam-primitives/` prefix. Internal headers in `detai
 are installed for the public inline implementation; they are not an application API.
 
 The native data core also provides `CPinholeCameraCalibration`, `CCameraView`,
-`CImagePointObservation`, and `CFeatureTrackBatch`. Camera views use `CFrameID`
+`CImagePointObservation`, and `CTrackObservationBatch`. Camera views use `CFrameID`
 and explicit world-to-camera geometry. Image observations own validated pixel
 covariance. A flat batch owns chronological observations grouped under sorted
-`CFeatureTrackID` values; its returned spans borrow the batch's storage.
+`CFeatureTrackID` values. Use `observationsAtTrackIndex` for a zero-based row
+and `observationsForTrackID` for a track ID. Both return spans into the batch.
 Numerical triangulation and application policy belong to consumers.
 
 The downstream package example is in `examples/template_consumer_project`. It requires an installed prefix and intentionally does not auto-build the parent repository.

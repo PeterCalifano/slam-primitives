@@ -23,7 +23,7 @@ namespace
     struct SBenchmarkGraph : CCovisibilityGraph<128, CFeatureTrackID>
     {
         using CCovisibilityGraph::CCovisibilityGraph;
-        using CCovisibilityGraph::findFrameSlot;
+        using CCovisibilityGraph::findFrameOffsetFromOldest;
     };
 
     constexpr unsigned warmup_steps = 384;
@@ -142,7 +142,7 @@ namespace
         const STimer timer;
         for (const auto frame : queries)
         {
-            checksum += graph.findFrameSlot(frame).value_or(window);
+            checksum += graph.findFrameOffsetFromOldest(frame).value_or(window);
         }
         timer.report(static_cast<unsigned>(queries.size()));
         std::cout << ',' << checksum << '\n';

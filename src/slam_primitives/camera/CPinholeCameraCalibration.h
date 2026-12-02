@@ -45,12 +45,14 @@ namespace slam_primitives
         /// @param pixel Pixel coordinate in column/row convention.
         /// @return Camera-frame bearing `[x, y, 1]`.
         /// @throws std::invalid_argument If @p pixel is nonfinite.
-        [[nodiscard]] auto unproject(const SFeatureLocation2D &pixel) const -> Eigen::Vector3d
+        [[nodiscard]] auto
+        pixelToUnnormalizedCameraBearing(const SFeatureLocation2D &pixel) const -> Eigen::Vector3d
         {
             if (!std::isfinite(pixel.u) || !std::isfinite(pixel.v))
             {
                 throw std::invalid_argument(
-                    "CPinholeCameraCalibration::unproject: pixel must be finite");
+                    "CPinholeCameraCalibration::pixelToUnnormalizedCameraBearing: "
+                    "pixel must be finite");
             }
 
             const double y = (pixel.v - intrinsic_matrix_(1, 2)) / intrinsic_matrix_(1, 1);

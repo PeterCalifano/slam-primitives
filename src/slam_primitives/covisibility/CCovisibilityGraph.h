@@ -1,10 +1,14 @@
 /// @file CCovisibilityGraph.h
 /// @brief Defines a frame window of visible typed feature identifiers.
+/// @details Frame and feature indexes use stable slots until their frame leaves the window.
 
 #pragma once
 #include "slam-primitives/containers/CCircularBuffer.h"
 #include "slam-primitives/types/identifiers.h"
 #include <algorithm>
+#include <array>
+#include <bitset>
+#include <cstddef>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -60,26 +64,21 @@ namespace slam_primitives
 
         /// @brief Change retention, immediately removing oldest excess frames.
         /// Increasing the limit preserves retained frames without restoring evicted
-        /// history. Trimming invalidates spans into removed frames and rebuilds logical
-        /// reverse-index slots once; references to this graph remain valid.
+        /// history. Trimming invalidates spans into removed frames.
         /// @param window_size Number of frames to retain, from 1 through MAX_FRAMES.
         /// @throws std::invalid_argument Without mutation for an invalid limit.
         void setWindowSize(uint32_t window_size)
         {
             if (window_size == 0U || window_size > MAX_FRAMES)
             {
-                throw std::invalid_argument("CCovisibilityGraph: window size must be within fixed capacity");
+                throw std::invalid_argument(
+                    "CCovisibilityGraph: window size must be within fixed capacity");
             }
-            const bool trimming = frames_.size() > window_size;
             while (frames_.size() > window_size)
             {
-                frames_.pop_front();
+                evictOldestFrame();
             }
             window_size_ = window_size;
-            if (trimming)
-            {
-                rebuildReverseIndex();
-            }
         }
 
         /// @brief Return the configured frame-retention limit, independent of frameCount().
@@ -101,19 +100,13 @@ namespace slam_primitives
             {
                 throw std::invalid_argument("CCovisibilityGraph: duplicate live frame ID");
             }
-            const bool evicting = frames_.size() == window_size_;
-            if (evicting)
+            if (frames_.size() == window_size_)
             {
-                frames_.pop_front();
+                evictOldestFrame();
             }
-            SFrameEntry entry;
-            entry.frame_id = id;
-            frames_.push_back(std::move(entry));
-            if (evicting)
-            {
-                // Removing the oldest frame shifts every retained logical slot.
-                rebuildReverseIndex();
-            }
+            const auto slot = physicalSlot(frames_.size());
+            frames_.push_back(SFrameEntry{id, {}});
+            appendToFrameBucket(id, slot);
         }
 
         /// @brief Add frame-to-feature visibility links for an existing frame.
@@ -132,16 +125,28 @@ namespace slam_primitives
             }
 
             auto &entry = frames_[*slot];
+            const auto physical = physicalSlot(*slot);
             for (auto fid : features)
             {
-                // Insert sorted
                 auto pos = std::lower_bound(entry.visible_features.begin(),
                                             entry.visible_features.end(), fid);
                 if (pos == entry.visible_features.end() || *pos != fid)
                 {
-                    entry.visible_features.insert(pos, fid);
-                    auto &slots = feature_to_frame_slots_[fid];
-                    slots.insert(std::lower_bound(slots.begin(), slots.end(), *slot), *slot);
+                    auto [it, inserted] = feature_to_frame_slots_.memberships_.try_emplace(fid);
+                    try
+                    {
+                        entry.visible_features.insert(pos, fid);
+                    }
+                    catch (...)
+                    {
+                        if (inserted)
+                        {
+                            feature_to_frame_slots_.memberships_.erase(it);
+                        }
+                        throw;
+                    }
+                    it->second.slots.set(physical);
+                    ++it->second.count;
                 }
             }
         }
@@ -200,8 +205,7 @@ namespace slam_primitives
 
         /// @brief Remove visibility entries for features no longer active.
         ///
-        /// Prunes stale feature IDs from all frame visibility lists, then rebuilds
-        /// the reverse index feature_to_frame_slots_.
+        /// Prunes stale feature IDs from all frame visibility lists and the reverse index.
         /// @param active_feature_ids Feature IDs that should be retained.
         void clearInactiveFeatures(std::span<const IDType> active_feature_ids)
         {
@@ -212,13 +216,13 @@ namespace slam_primitives
                 active_set[id] = true;
             }
 
-            // Remove stale features from all frame entries and rebuild index.
             for (uint32_t i = 0; i < frames_.size(); ++i)
             {
                 auto &features = frames_[i].visible_features;
                 std::erase_if(features, [&](IDType fid) { return active_set.count(fid) == 0; });
             }
-            rebuildReverseIndex();
+            std::erase_if(feature_to_frame_slots_.memberships_,
+                          [&](const auto &entry) { return !active_set.contains(entry.first); });
         }
 
         /// @brief Get the number of frames currently retained in the window.
@@ -231,41 +235,263 @@ namespace slam_primitives
       protected:
         // PROTECTED MEMBER FUNCTIONS
 
-        /// @brief Locate the slot index of a frame in the circular window.
+        /// @brief Locate a frame through its ID bucket and return its logical ring position.
         /// @param frame Frame identifier to locate.
         /// @return Slot index if found, std::nullopt otherwise.
         auto findFrameSlot(CFrameID frame) const -> std::optional<uint32_t>
         {
-            for (uint32_t i = 0; i < frames_.size(); ++i)
+            const auto tail = bucket_tails_[frame.value() % MAX_FRAMES];
+            if (tail != 0U)
             {
-                if (frames_[i].frame_id == frame)
+                auto physical = tail - 1U;
+                do
                 {
-                    return i;
-                }
+                    const auto &entry = bucket_entries_[physical];
+                    if (entry.id == frame)
+                    {
+                        return logicalSlot(physical);
+                    }
+                    physical = entry.next;
+                } while (physical != tail - 1U);
             }
             return std::nullopt;
         }
 
-        /// @brief Rebuild reverse links using current logical ring positions.
+        /// @brief Reindex the current frame records after a derived class edits them directly.
         void rebuildReverseIndex()
         {
-            feature_to_frame_slots_.clear();
+            decltype(feature_to_frame_slots_.memberships_) rebuilt;
             for (uint32_t slot = 0; slot < frames_.size(); ++slot)
             {
                 for (auto fid : frames_[slot].visible_features)
                 {
-                    feature_to_frame_slots_[fid].push_back(slot);
+                    auto &membership = rebuilt[fid];
+                    membership.slots.set(physicalSlot(slot));
+                    ++membership.count;
                 }
             }
+            feature_to_frame_slots_.memberships_.swap(rebuilt);
+            bucket_tails_.fill(0U);
+            for (uint32_t slot = 0; slot < frames_.size(); ++slot)
+            {
+                appendToFrameBucket(frames_[slot].frame_id, physicalSlot(slot));
+            }
+        }
+
+      private:
+        /// @brief Convert a physical slot to its oldest-first position in the window.
+        /// @details A physical slot stays with its frame across evictions and window resizes.
+        /// @param physical Physical slot of a retained frame.
+        /// @return Logical slot, 0 for the oldest frame.
+        [[nodiscard]] auto logicalSlot(uint32_t physical) const -> uint32_t
+        {
+            const auto front = feature_to_frame_slots_.oldest_slot_;
+            return physical >= front ? physical - front : MAX_FRAMES - (front - physical);
+        }
+
+        /// @brief Convert an oldest-first position in the window to its physical slot.
+        /// @param logical Logical slot, 0 for the oldest frame.
+        /// @return Physical slot in the fixed frame arrays.
+        [[nodiscard]] auto physicalSlot(uint32_t logical) const -> uint32_t
+        {
+            return (uint64_t{feature_to_frame_slots_.oldest_slot_} + logical) % MAX_FRAMES;
+        }
+
+        /// @brief Frames that observe one feature, as one bit per physical slot.
+        struct SMembership
+        {
+            /// @brief Bit set for each physical slot whose frame observes the feature.
+            std::bitset<MAX_FRAMES> slots;
+
+            /// @brief Number of set bits, so eviction detects the last observer without a scan.
+            uint32_t count{};
+
+            /// @brief Return the observing frames as ascending logical slots.
+            /// @param front Physical slot of the oldest retained frame.
+            /// @return Oldest-first logical slots of the observing frames.
+            auto logicalSlots(uint32_t front) const -> std::vector<uint32_t>
+            {
+                std::vector<uint32_t> result;
+                result.reserve(count);
+                auto physical = front;
+                for (uint32_t logical = 0; result.size() < count; ++logical)
+                {
+                    if (slots[physical])
+                    {
+                        result.push_back(logical);
+                    }
+                    physical = (physical + 1U) % MAX_FRAMES;
+                }
+                return result;
+            }
+        };
+
+        /// @brief Reverse index from each feature to the frames that observe it.
+        /// @details Protected readers see oldest-first logical slot lists, as before the
+        /// physical slots. The iterator translates only the requested feature on dereference
+        /// and stores no pointer into the graph.
+        class CFeatureFrameIndex
+        {
+            friend CCovisibilityGraph;
+            using Members = std::unordered_map<IDType, SMembership>;
+
+            /// @brief Observing frames of each indexed feature.
+            Members memberships_;
+
+            /// @brief Physical slot of the oldest retained frame.
+            uint32_t oldest_slot_{};
+
+          public:
+            /// @brief Read a feature and its logical slots. The iterator owns the projected entry.
+            struct SConstIterator
+            {
+                using value_type = std::pair<IDType, std::vector<uint32_t>>;
+                using difference_type = std::ptrdiff_t;
+                using iterator_category = std::input_iterator_tag;
+
+                /// @brief Position in the membership map.
+                typename Members::const_iterator position;
+
+                /// @brief Physical slot of the oldest frame when the iterator was made.
+                uint32_t front{};
+
+                /// @brief Feature and logical slots, projected on dereference.
+                mutable std::optional<value_type> entry{};
+
+                /// @brief Compare the map positions.
+                auto operator==(const SConstIterator &other) const -> bool
+                {
+                    return position == other.position;
+                }
+
+                /// @brief Advance to the next feature and drop the projected entry.
+                auto operator++() -> SConstIterator &
+                {
+                    ++position;
+                    entry.reset();
+                    return *this;
+                }
+
+                /// @brief Advance to the next feature and return the previous position.
+                auto operator++(int) -> SConstIterator
+                {
+                    const auto previous = *this;
+                    ++*this;
+                    return previous;
+                }
+
+                /// @brief Return the feature with its oldest-first logical slots.
+                auto operator*() const -> const value_type &
+                {
+                    const auto &[feature, membership] = *position;
+                    if (!entry || entry->second.size() != membership.count)
+                    {
+                        entry.emplace(feature, membership.logicalSlots(front));
+                    }
+                    return *entry;
+                }
+
+                /// @brief Access the projected feature and logical slots.
+                auto operator->() const -> const value_type *
+                {
+                    return &operator*();
+                }
+            };
+
+            /// @brief Look up one feature. Eviction invalidates logical slot iterators.
+            auto find(const IDType &id) const -> SConstIterator
+            {
+                return {memberships_.find(id), oldest_slot_};
+            }
+
+            /// @brief Visit the indexed features, projecting one oldest-first list at a time.
+            auto begin() const -> SConstIterator
+            {
+                return {memberships_.begin(), oldest_slot_};
+            }
+
+            /// @brief Return the past-the-end iterator for feature lookups and iteration.
+            auto end() const -> SConstIterator
+            {
+                return {memberships_.end(), oldest_slot_};
+            }
+        };
+
+        /// @brief Frame held by a physical slot and the next slot of its ID bucket.
+        struct SFrameBucketEntry
+        {
+            /// @brief Frame that owns the slot.
+            CFrameID id{};
+
+            /// @brief Next physical slot of the same bucket; the newest links to the oldest.
+            uint32_t next{};
+        };
+
+        /// @brief Link a new frame slot as the newest entry of its ID bucket.
+        /// @details Each nonempty bucket is a circular FIFO: its tail holds the newest frame,
+        /// whose next link is the oldest. The globally oldest frame is also the oldest of its
+        /// bucket, so eviction unlinks it without a search.
+        /// @param id Frame identifier that selects the bucket.
+        /// @param slot Physical slot of the new frame.
+        void appendToFrameBucket(CFrameID id, uint32_t slot)
+        {
+            auto &tail = bucket_tails_[id.value() % MAX_FRAMES];
+            bucket_entries_[slot] = {id, slot};
+            if (tail != 0U)
+            {
+                auto &head = bucket_entries_[tail - 1U].next;
+                bucket_entries_[slot].next = head;
+                head = slot;
+            }
+            tail = slot + 1U;
+        }
+
+        /// @brief Remove the oldest frame: clear its links from the reverse index, unlink it
+        /// from its ID bucket and advance the oldest physical slot.
+        void evictOldestFrame()
+        {
+            auto &oldest = frames_.front();
+            auto &index = feature_to_frame_slots_;
+            const auto slot = index.oldest_slot_;
+            while (!oldest.visible_features.empty())
+            {
+                const auto it = index.memberships_.find(oldest.visible_features.back());
+                it->second.slots.reset(slot);
+                if (--it->second.count == 0U)
+                {
+                    index.memberships_.erase(it);
+                }
+                oldest.visible_features.pop_back();
+            }
+
+            auto &tail = bucket_tails_[oldest.frame_id.value() % MAX_FRAMES];
+            if (tail == slot + 1U)
+            {
+                tail = 0U;
+            }
+            else
+            {
+                bucket_entries_[tail - 1U].next = bucket_entries_[slot].next;
+            }
+            frames_.pop_front();
+            index.oldest_slot_ = (slot + 1U) % MAX_FRAMES;
         }
 
       protected:
         // PROTECTED DATA MEMBERS
         CCircularBuffer<SFrameEntry, MAX_FRAMES> frames_;
-        std::unordered_map<IDType, std::vector<uint32_t>> feature_to_frame_slots_;
+
+        /// @brief Reverse index from each feature to the frames that observe it.
+        CFeatureFrameIndex feature_to_frame_slots_;
 
       private:
         uint32_t window_size_{MAX_FRAMES};
+
+        /// @brief Per ID bucket, the newest physical slot plus one, or zero when empty.
+        std::array<uint32_t, MAX_FRAMES> bucket_tails_{};
+
+        /// @brief ID bucket link of each physical slot.
+        std::array<SFrameBucketEntry, MAX_FRAMES> bucket_entries_{};
     };
 
 } // namespace slam_primitives

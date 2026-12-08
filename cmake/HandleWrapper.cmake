@@ -222,7 +222,7 @@ function(configure_gtwrappers_common)
       "Effective wrapper interface files configured for the project." FORCE)
 
   if(NOT DEFINED GTWRAP_BRANCH)
-    set(GTWRAP_BRANCH "master" CACHE STRING "wrap branch used when syncing local checkout")
+    set(GTWRAP_BRANCH "develop-space-nav" CACHE STRING "wrap branch used when syncing local checkout")
   endif()
   if(NOT DEFINED GTWRAP_SYNC_TO_MASTER)
     option(GTWRAP_SYNC_TO_MASTER

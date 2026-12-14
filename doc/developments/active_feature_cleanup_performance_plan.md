@@ -1,5 +1,23 @@
 # Active-Feature Cleanup Performance Implementation Plan
 
+> **ID contract supersession (2026-09-17):** This plan's cleanup performance goal
+> remains open. Its `SetID` signatures and source-compatibility assumptions must
+> be rebaselined after the [ID domains and frame ID migration](2026-09-17_id_domains_and_frame_id_migration_plan.md).
+> Do not execute the cleanup stages against the new typed track API without that
+> review.
+
+> **Typed contract rebased (2026-09-18):** The active
+> [feature-track rework and consumer migration plan](2026-09-18_feature_track_rework_and_consumer_migration_plan.md)
+> makes tracks independent of feature sets and repairs the graph reverse index.
+> The signatures below now use each bundle or graph's `IDType`: generic sets
+> use `SetID`, while tracks and their visibility graph use `CFeatureTrackID`.
+> That revision rebuilt the reverse index after frame eviction and feature cleanup.
+
+> Since `b248119`, frame eviction touches only the departing frame's links.
+> `clearInactiveFeatures()` still scans retained frames and erases inactive
+> features from the reverse index. Stage 1 still needs timings for this
+> keep-list pass and for bundle cleanup. [Eviction design and benchmark scope](covisibility_eviction_index.md)
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use
 > checkbox (`- [ ]`) syntax for tracking.
@@ -20,8 +38,9 @@ visibility entries. Validate the result in this repository before any downstream
   dependency internals in downstream repositories.
 - [ ] Keep `CFeatureSetBundle` and `CCovisibilityGraph` public headers self-contained and
   header-only.
-- [ ] Preserve `clearInactive(std::span<const SetID>)` and
-  `clearInactiveFeatures(std::span<const SetID>)` for existing consumers.
+- [ ] Preserve `CFeatureSetBundle<SetT>::clearInactive(std::span<const IDType>)`
+  and `CCovisibilityGraph<MAX_FRAMES, FeatureIDT>::clearInactiveFeatures(
+  std::span<const IDType>)` for consumers of each matching ID domain.
 - [ ] Use Catch2 for correctness and invariant regression tests; do not encode timing thresholds in
   unit tests.
 - [ ] Run builds and tests with at most three parallel jobs.
@@ -72,13 +91,13 @@ algorithms.
 - [ ] Add failing tests covering empty keep lists, all-kept input, mixed input, unknown keep IDs,
   duplicate keep IDs, deterministic surviving contents, slot reuse, and graph reverse-index
   consistency after cleanup.
-- [ ] Preserve the existing public signatures and invalid-input behavior.
+- [ ] Preserve the current domain-typed public signatures and invalid-input behavior.
 - [ ] Reserve any required lookup storage from the input size and use set semantics rather than
-  `std::unordered_map<SetID, bool>`.
+  `std::unordered_map<IDType, bool>`.
 - [ ] Remove bundle entries in one iterator-safe pass without collecting a second removal vector or
   repeating `id_to_slot_` lookup through `free()`.
-- [ ] Avoid rebuilding graph state that can be updated consistently during pruning; if a complete
-  reverse-index rebuild remains necessary, document the invariant that requires it.
+- [x] Erase inactive features directly from the reverse index during a keep-list prune.
+  `b248119` implemented this in `clearInactiveFeatures()`. [Graph implementation](../../src/slam_primitives/covisibility/CCovisibilityGraph.h)
 - [ ] Run the focused bundle/covisibility tests, the full Catch2 suite, header self-containment
   checks, and ASan/UBSan.
 - [ ] Re-run the Stage 1 benchmark matrix and record before/after timing and allocation counts.
@@ -95,7 +114,7 @@ temporary allocations in both cleanup paths. Timing is reported rather than asse
 ```cpp
 auto CFeatureSetBundle::clearTerminated() -> std::uint32_t;
 auto CCovisibilityGraph::removeFeatures(
-    std::span<const SetID> removed_feature_ids) -> std::uint32_t;
+    std::span<const IDType> removed_feature_ids) -> std::uint32_t;
 ```
 
 - [ ] Add failing tests proving `clearTerminated()` frees only terminated tracks, returns the number
@@ -103,11 +122,11 @@ auto CCovisibilityGraph::removeFeatures(
 - [ ] Implement `clearTerminated()` as one iterator-safe traversal without materializing terminated
   IDs.
 - [ ] Add failing tests proving `removeFeatures()` accepts empty, unknown, duplicate, and unordered
-  IDs; removes each known ID from every retained frame; preserves sorted visibility lists; and
+  IDs in the graph's declared domain; removes each known ID from every retained frame; preserves sorted visibility lists; and
   leaves reverse queries/index state consistent.
 - [ ] Implement `removeFeatures()` using the graph's reverse information when that index is retained;
   work must scale with removed visibility entries rather than rebuilding every frame.
-- [ ] Keep the existing keep-list APIs as compatibility operations and implement shared internals
+- [ ] Keep the current domain-typed keep-list APIs as compatibility operations and implement shared internals
   only where doing so does not add another public abstraction.
 - [ ] Search the wrapper interface and downstream Python/MATLAB call sites for direct cleanup use.
   Keep both new APIs native-only unless an existing wrapped consumer is found, and record the

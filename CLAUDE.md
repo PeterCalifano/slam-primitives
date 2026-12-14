@@ -7,7 +7,7 @@ Use `AGENTS.md` as the concise contributor guide; this file adds agent-facing im
 
 Before context compaction, write the active task state, decisions, blockers, and verification status to `CONTEXT.md`. After compaction, reread `AGENTS.md` and `CONTEXT.md` before continuing. Do not overwrite unrelated local or staged changes. This repository often has active work in progress.
 
-Use `/home/peterc/devDir/SLAM-repos/gtsam_spaceNav` as the local C++ reference for style and development quality. Apply Jason Turner's modern C++ practices as a bias adapted to the existing APIs, not as a wholesale style replacement: clear ownership, RAII, const-correct APIs, compile-time checks, no avoidable raw owning pointers, no macro metaprogramming when templates or concepts work, and warnings treated as design feedback.
+Use `/home/peterc/devDir/SLAM-repos/gtsam-space-nav` as the local C++ reference for style and development quality. Apply Jason Turner's modern C++ practices as a bias adapted to the existing APIs, not as a wholesale style replacement: clear ownership, RAII, const-correct APIs, compile-time checks, no avoidable raw owning pointers, no macro metaprogramming when templates or concepts work, and warnings treated as design feedback.
 
 ## Project Overview
 

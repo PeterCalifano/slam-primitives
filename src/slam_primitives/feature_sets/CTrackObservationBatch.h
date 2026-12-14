@@ -1,4 +1,4 @@
-/// @file CFeatureTrackBatch.h
+/// @file CTrackObservationBatch.h
 /// @brief Defines an owning flat batch of validated feature-track observations.
 
 #pragma once
@@ -19,15 +19,14 @@
 namespace slam_primitives
 {
 
-    /// @brief Owning contiguous representation of multiple chronological feature
-    ///        tracks.
+    /// @brief Owns contiguous image observations grouped by track ID and ordered by frame.
     ///
     /// Track IDs are strictly increasing. Offsets and positive counts partition
     /// the observation array contiguously, and frame IDs are strictly increasing
     /// inside each track. The class owns copied/moved values and never exposes live
     /// `CFeatureTrack` storage. Returned spans borrow this batch's storage and
     /// become invalid when the batch is destroyed, moved, or assigned.
-    class CFeatureTrackBatch final
+    class CTrackObservationBatch final
     {
       public:
         // CONSTRUCTORS
@@ -39,10 +38,10 @@ namespace slam_primitives
         /// @throws std::invalid_argument If metadata sizes differ, IDs or frames
         ///         are unordered/duplicated, counts are zero, or offsets/counts do
         ///         not partition all observations exactly.
-        CFeatureTrackBatch(std::vector<CFeatureTrackID> track_ids,
-                           std::vector<std::uint32_t> observation_offsets,
-                           std::vector<std::uint32_t> observation_counts,
-                           std::vector<CImagePointObservation> observations)
+        CTrackObservationBatch(std::vector<CFeatureTrackID> track_ids,
+                               std::vector<std::uint32_t> observation_offsets,
+                               std::vector<std::uint32_t> observation_counts,
+                               std::vector<CImagePointObservation> observations)
             : track_ids_(std::move(track_ids)),
               observation_offsets_(std::move(observation_offsets)),
               observation_counts_(std::move(observation_counts)),
@@ -98,13 +97,13 @@ namespace slam_primitives
         /// @param track_index Index into getTrackIDs().
         /// @return Read-only chronological observation span.
         /// @throws std::out_of_range If @p track_index is outside the batch.
-        [[nodiscard]] auto observationsForTrack(std::size_t track_index) const
+        [[nodiscard]] auto observationsAtTrackIndex(std::size_t track_index) const
             -> std::span<const CImagePointObservation>
         {
             if (track_index >= track_ids_.size())
             {
                 throw std::out_of_range(
-                    "CFeatureTrackBatch::observationsForTrack: index out of range");
+                    "CTrackObservationBatch::observationsAtTrackIndex: index out of range");
             }
 
             const auto offset = static_cast<std::size_t>(observation_offsets_[track_index]);
@@ -116,16 +115,16 @@ namespace slam_primitives
         /// @param track_id Track identifier to locate by deterministic binary search.
         /// @return Read-only chronological observation span.
         /// @throws std::out_of_range If @p track_id is not present.
-        [[nodiscard]] auto observationsForTrack(CFeatureTrackID track_id) const
+        [[nodiscard]] auto observationsForTrackID(CFeatureTrackID track_id) const
             -> std::span<const CImagePointObservation>
         {
             const auto iterator = std::lower_bound(track_ids_.begin(), track_ids_.end(), track_id);
             if (iterator == track_ids_.end() || *iterator != track_id)
             {
                 throw std::out_of_range(
-                    "CFeatureTrackBatch::observationsForTrack: track ID not found");
+                    "CTrackObservationBatch::observationsForTrackID: track ID not found");
             }
-            return observationsForTrack(
+            return observationsAtTrackIndex(
                 static_cast<std::size_t>(std::distance(track_ids_.begin(), iterator)));
         }
 
@@ -139,13 +138,13 @@ namespace slam_primitives
                 observation_counts_.size() != track_ids_.size())
             {
                 throw std::invalid_argument(
-                    "CFeatureTrackBatch: track, offset, and count sizes must match");
+                    "CTrackObservationBatch: track, offset, and count sizes must match");
             }
             if (observations_.size() >
                 static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max()))
             {
                 throw std::invalid_argument(
-                    "CFeatureTrackBatch: observation storage exceeds uint32 layout");
+                    "CTrackObservationBatch: observation storage exceeds uint32 layout");
             }
 
             // Strict ordering makes track identity unique and enables logarithmic
@@ -155,7 +154,7 @@ namespace slam_primitives
                 if (!(track_ids_[track_index - 1U] < track_ids_[track_index]))
                 {
                     throw std::invalid_argument(
-                        "CFeatureTrackBatch: track IDs must be strictly increasing");
+                        "CTrackObservationBatch: track IDs must be strictly increasing");
                 }
             }
 
@@ -170,7 +169,7 @@ namespace slam_primitives
                     count > observations_.size() - expected_offset)
                 {
                     throw std::invalid_argument(
-                        "CFeatureTrackBatch: offsets and counts must partition observations");
+                        "CTrackObservationBatch: offsets and counts must partition observations");
                 }
 
                 const auto track_begin =
@@ -186,7 +185,7 @@ namespace slam_primitives
                 if (nonchronological_pair != track_end)
                 {
                     throw std::invalid_argument(
-                        "CFeatureTrackBatch: frame IDs must increase within each track");
+                        "CTrackObservationBatch: frame IDs must increase within each track");
                 }
                 expected_offset += count;
             }
@@ -194,7 +193,7 @@ namespace slam_primitives
             if (expected_offset != observations_.size())
             {
                 throw std::invalid_argument(
-                    "CFeatureTrackBatch: metadata must cover every observation exactly");
+                    "CTrackObservationBatch: metadata must cover every observation exactly");
             }
         }
 

@@ -39,7 +39,7 @@ TEST_CASE("CPinholeCameraCalibration unprojects pixels with skew", "[types][came
 {
     const CPinholeCameraCalibration calibration{makeCalibrationMatrix()};
     const SFeatureLocation2D pixel{399.5, 190.0};
-    const Eigen::Vector3d bearing = calibration.unproject(pixel);
+    const Eigen::Vector3d bearing = calibration.pixelToUnnormalizedCameraBearing(pixel);
 
     REQUIRE(calibration.matrix().isApprox(makeCalibrationMatrix(), 0.0));
     REQUIRE(bearing.x() == Catch::Approx(0.2));

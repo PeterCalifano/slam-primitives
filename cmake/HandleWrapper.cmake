@@ -222,7 +222,7 @@ function(configure_gtwrappers_common)
       "Effective wrapper interface files configured for the project." FORCE)
 
   if(NOT DEFINED GTWRAP_BRANCH)
-    set(GTWRAP_BRANCH "master" CACHE STRING "wrap branch used when syncing local checkout")
+    set(GTWRAP_BRANCH "develop-space-nav" CACHE STRING "wrap branch used when syncing local checkout")
   endif()
   if(NOT DEFINED GTWRAP_SYNC_TO_MASTER)
     option(GTWRAP_SYNC_TO_MASTER
@@ -535,6 +535,8 @@ function(handle_gtwrappers)
   endif()
 
   configure_gtwrappers_common()
+  # Project-level wrapper tests must run the interpreter the wrapper is built for.
+  set(PYTHON_EXECUTABLE "${PYTHON_EXECUTABLE}" PARENT_SCOPE)
 
   if(BUILD_AS_MAIN_PROJECT)
     message(STATUS "GTWRAP top namespace: ${GTWRAP_TOP_NAMESPACE}")

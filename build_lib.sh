@@ -30,7 +30,7 @@ toolchain_file=""
 gtwrap_root=""
 wrap_update=false
 wrap_submodule_init=false
-wrap_branch="master"
+wrap_branch="develop-space-nav"
 default_wrapper_interface="src/slam_primitives/wrapped/slam_primitives.i"
 python_test_conda_env=""
 python_test_conda_prefix=""
@@ -140,7 +140,7 @@ Options:
   -m, --matlab-wrap           Enable MATLAB wrapper defaults (-DGTWRAP_BUILD_MATLAB_DEFAULT=ON)
       --gtwrap-root <dir>     Path to wrap checkout root for gtwrap
                               (maps to -D<project>_GTWRAP_ROOT_DIR=<dir>)
-      --wrap-update           Explicitly update a local wrap checkout to latest master
+      --wrap-update           Explicitly update a local wrap checkout to latest develop-space-nav
       --no-wrap-update        Keep the local wrap checkout unchanged (default)
       --wrap-submodule-init   Explicitly initialize a declared wrap submodule fallback
       --no-wrap-submodule-init
